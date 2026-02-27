@@ -1,144 +1,124 @@
-const app = document.getElementById('app');
+const view = document.getElementById('view');
 const refreshBtn = document.getElementById('refreshBtn');
-const tabs = document.querySelectorAll('.nav-btn');
+const tabs = document.querySelectorAll('.tab');
 
-const state = {
-  feed: [],
-  after: null,
-  loading: false,
-  currentTab: 'home',
-};
+const state = { feed: [] };
 
 const decode = (s = '') => {
-  const textarea = document.createElement('textarea');
-  textarea.innerHTML = s;
-  return textarea.value;
+  const t = document.createElement('textarea');
+  t.innerHTML = s;
+  return t.value;
 };
 
-const toK = (n = 0) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+const toK = (n = 0) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`);
 
-const thumbFor = (post) => {
-  const t = post.thumbnail;
-  if (t && t.startsWith('http')) return t;
-  const p = post.preview?.images?.[0]?.source?.url;
-  return p ? decode(p) : './icons/icon.svg';
+const thumbnailFor = (p) => {
+  if (p.thumbnail?.startsWith('http')) return p.thumbnail;
+  const img = p.preview?.images?.[0]?.source?.url;
+  return img ? decode(img) : './icons/icon.svg';
 };
 
-function setLoading() {
-  app.innerHTML = `<div class="state">Loading…</div>`;
+function setActiveTab(tab) {
+  tabs.forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
 }
 
-function renderCards(posts) {
+function setLoading() {
+  view.innerHTML = '<div class="state">Loading…</div>';
+}
+
+function renderFeed(posts) {
   if (!posts.length) {
-    app.innerHTML = `<div class="state">No posts found.</div>`;
+    view.innerHTML = '<div class="state">No posts found.</div>';
     return;
   }
 
-  app.innerHTML = posts
+  view.innerHTML = posts
     .map(({ data: p }) => {
-      const thumb = thumbFor(p);
+      const img = p.preview?.images?.[0]?.source?.url;
       return `
-      <article class="card">
-        <a class="card-content" href="#post/${p.subreddit}/${p.id}">
-          <img class="thumb" src="${thumb}" alt="" loading="lazy" />
-          <div class="meta">
-            <h2 class="title">${decode(p.title)}</h2>
-            <p class="subline">r/${p.subreddit} • u/${p.author}</p>
-            <div class="stats">
-              <span class="vote">▲ ${toK(p.ups)}</span>
-              <span>💬 ${toK(p.num_comments)}</span>
-            </div>
-          </div>
-        </a>
+      <article class="card post-card" data-subreddit="${p.subreddit}" data-id="${p.id}">
+        <img class="thumb" src="${thumbnailFor(p)}" alt="" loading="lazy" />
+        <div class="post-content">
+          <h2 class="title">${decode(p.title)}</h2>
+          <p class="meta">r/${p.subreddit} • u/${p.author}</p>
+          ${img ? `<img class="inline-image" src="${decode(img)}" alt="" loading="lazy" />` : ''}
+          <div class="stats">▲ ${toK(p.ups)} • 💬 ${toK(p.num_comments)}</div>
+        </div>
       </article>`;
     })
     .join('');
 }
 
-async function fetchPopular() {
-  state.loading = true;
+async function fetchFeed() {
   setLoading();
   try {
-    const url = 'https://www.reddit.com/r/popular/.json?raw_json=1&limit=25';
-    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    const res = await fetch('https://www.reddit.com/r/popular/.json?raw_json=1&limit=25');
     const json = await res.json();
-    state.feed = json.data.children || [];
-    state.after = json.data.after;
-    renderCards(state.feed);
-  } catch (err) {
-    app.innerHTML = `<div class="state">Failed to load feed. ${err.message}</div>`;
-  } finally {
-    state.loading = false;
+    state.feed = json?.data?.children || [];
+    renderFeed(state.feed);
+  } catch (e) {
+    view.innerHTML = `<div class="state">Failed to load feed: ${e.message}</div>`;
   }
 }
 
-function plainTextFromHtml(html = '') {
+function textFromHtml(html = '') {
   const div = document.createElement('div');
   div.innerHTML = html;
-  return div.textContent || div.innerText || '';
+  return div.textContent || '';
 }
 
-function renderComments(comments = [], depth = 0) {
-  if (!comments.length || depth > 2) return '';
-  return comments
-    .filter((c) => c.kind === 't1' && c.data?.body_html)
-    .map((c) => {
-      const d = c.data;
+function renderCommentTree(nodes = [], depth = 0) {
+  return nodes
+    .filter((n) => n.kind === 't1' && n.data?.body_html)
+    .map((n) => {
+      const c = n.data;
       return `
-      <div class="comment" style="margin-left:${depth * 10}px">
-        <p class="author">u/${d.author} • ${toK(d.ups)}▲</p>
-        <p>${decode(plainTextFromHtml(d.body_html))}</p>
-        ${renderComments(d.replies?.data?.children || [], depth + 1)}
-      </div>`;
+      <article class="card comment" style="margin-left:${Math.min(depth * 10, 24)}px">
+        <div class="author">u/${c.author} • ▲ ${toK(c.ups)}</div>
+        <div class="body">${decode(textFromHtml(c.body_html))}</div>
+        ${renderCommentTree(c.replies?.data?.children || [], depth + 1)}
+      </article>`;
     })
     .join('');
 }
 
-async function fetchPostDetail(subreddit, postId) {
+async function fetchPost(subreddit, postId) {
   setLoading();
   try {
-    const url = `https://www.reddit.com/r/${subreddit}/comments/${postId}/.json?raw_json=1&limit=20`;
-    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    const res = await fetch(`https://www.reddit.com/r/${subreddit}/comments/${postId}/.json?raw_json=1&limit=30`);
     const json = await res.json();
     const post = json?.[0]?.data?.children?.[0]?.data;
     const comments = json?.[1]?.data?.children || [];
-
     if (!post) throw new Error('Post not found');
 
-    const img = post.preview?.images?.[0]?.source?.url;
-    const media = img ? `<img class="post-inline-img" src="${decode(img)}" alt=""/>` : '';
-
-    app.innerHTML = `
-      <article class="post-detail">
-        <h2>${decode(post.title)}</h2>
-        <p class="subline">r/${post.subreddit} • u/${post.author}</p>
-        <div class="stats">
-          <span class="vote">▲ ${toK(post.ups)}</span>
-          <span>💬 ${toK(post.num_comments)}</span>
-        </div>
-        ${media}
-        <section class="comments">
-          <h3>Comments</h3>
-          ${renderComments(comments)}
-        </section>
+    const inline = post.preview?.images?.[0]?.source?.url;
+    view.innerHTML = `
+      <section class="detail-header">
+        <button class="back-btn" id="backBtn">← Back</button>
+      </section>
+      <article class="card" style="padding:0.8rem">
+        <h2 class="title">${decode(post.title)}</h2>
+        <p class="meta">r/${post.subreddit} • u/${post.author}</p>
+        ${inline ? `<img class="inline-image" src="${decode(inline)}" alt="" />` : ''}
+        <div class="stats">▲ ${toK(post.ups)} • 💬 ${toK(post.num_comments)}</div>
       </article>
+      <section><h3>Comments</h3>${renderCommentTree(comments)}</section>
     `;
-  } catch (err) {
-    app.innerHTML = `<div class="state">Could not load post: ${err.message}</div>`;
+
+    document.getElementById('backBtn')?.addEventListener('click', () => {
+      location.hash = '#popular';
+    });
+  } catch (e) {
+    view.innerHTML = `<div class="state">Could not load post: ${e.message}</div>`;
   }
 }
 
 function renderPlaceholder(tab) {
-  const info = {
-    inbox: 'Inbox requires OAuth in real Reddit clients.',
-    profile: 'Profile requires sign-in. Anonymous mode enabled.',
+  const m = {
+    inbox: 'Inbox is disabled in anonymous mode.',
+    profile: 'Profile requires login. Anonymous mode active.',
   };
-  app.innerHTML = `<div class="state">${info[tab] || 'Popular feed'}</div>`;
-}
-
-function setActiveTab(tab) {
-  tabs.forEach((t) => t.classList.toggle('active', t.dataset.tab === tab));
-  state.currentTab = tab;
+  view.innerHTML = `<div class="state">${m[tab] || 'Popular feed'}</div>`;
 }
 
 function route() {
@@ -146,28 +126,25 @@ function route() {
   if (hash.startsWith('#post/')) {
     const [, , subreddit, postId] = hash.split('/');
     setActiveTab('popular');
-    fetchPostDetail(subreddit, postId);
+    fetchPost(subreddit, postId);
     return;
   }
 
   const tab = hash.replace('#', '');
   setActiveTab(tab);
-
-  if (tab === 'home' || tab === 'popular') fetchPopular();
+  if (tab === 'home' || tab === 'popular') fetchFeed();
   else renderPlaceholder(tab);
 }
 
-refreshBtn.addEventListener('click', () => {
-  if (location.hash.startsWith('#post/')) route();
-  else fetchPopular();
+view.addEventListener('click', (e) => {
+  const card = e.target.closest('.post-card');
+  if (!card) return;
+  location.hash = `#post/${card.dataset.subreddit}/${card.dataset.id}`;
 });
 
-tabs.forEach((t) => {
-  t.addEventListener('click', () => {
-    location.hash = `#${t.dataset.tab}`;
-  });
-});
+refreshBtn.addEventListener('click', route);
 
+tabs.forEach((t) => t.addEventListener('click', () => (location.hash = `#${t.dataset.tab}`)));
 window.addEventListener('hashchange', route);
 
 if ('serviceWorker' in navigator) {
