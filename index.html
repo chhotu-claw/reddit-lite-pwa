@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#111318" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" href="./icons/icon-192.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+    <title>Reddit Lite PWA</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <h1>Reddit Lite</h1>
+        <button id="refreshBtn" aria-label="Refresh">↻</button>
+      </header>
+
+      <main id="view" class="view" aria-live="polite"></main>
+
+      <nav class="bottom-nav">
+        <button data-tab="home" class="tab active">Home</button>
+        <button data-tab="popular" class="tab">Popular</button>
+        <button data-tab="inbox" class="tab">Inbox</button>
+        <button data-tab="profile" class="tab">Profile</button>
+      </nav>
+    </div>
+
+    <template id="postCardTemplate">
+      <article class="card post-card">
+        <img class="thumb" alt="Post thumbnail" loading="lazy" />
+        <div class="post-content">
+          <h2 class="title"></h2>
+          <p class="meta"></p>
+          <img class="inline-image hidden" alt="Post media" loading="lazy" />
+          <div class="stats"></div>
+        </div>
+      </article>
+    </template>
+
+    <script src="./app.js" type="module"></script>
+  </body>
+</html>
